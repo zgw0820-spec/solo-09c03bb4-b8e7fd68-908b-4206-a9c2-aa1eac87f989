@@ -8,11 +8,18 @@
   不按请求顺序回包，用来验证网关按事务号分发而不是按收包顺序配对。
 - 单元号 9 为“黑表”：收到请求但永不回包，用于演示超时与迟到回包场景
   （配合 REPLY_AFTER_MS 可改成“迟到回包”模式）。
+- 单元号 ``METER_EXCEPTION_UNIT``（默认 8）为“异常表”：对 03 读固定回
+  Modbus 异常码 ``METER_EXCEPTION_CODE``（默认 0x02 非法数据地址），
+  用于验证网关监听口原样透传下游异常码。
+- 两台“同号不同读数”的线路样例表用同一镜像启动两份，靠
+  ``METER_READING_OFFSET`` 区分读数（表号/单元号都为 1），
+  ``METER_INSTANCE`` 只用于日志标识。
 
 寄存器布局（每只表各自一份）
     address 0..99：固定值 1000 + address
     address 100.. ：固定值 200 + address
-例如 unit=1 addr=100 -> 300；unit=2 addr=100 -> 300；addr=0 -> 1000。
+    最终再加 ``METER_READING_OFFSET``（多实例读数偏移）并按 16 位回绕。
+例如默认实例 unit=1 addr=100 -> 301；OFFSET=100 的同号表 -> 401。
 """
 
 from __future__ import annotations
@@ -22,6 +29,13 @@ import logging
 import os
 
 LOG = logging.getLogger("sample-meter")
+
+# 实例标识（仅日志）与读数偏移：两台同号表靠偏移给出不同读数
+INSTANCE = os.getenv("METER_INSTANCE", "default")
+READING_OFFSET = int(os.getenv("METER_READING_OFFSET", "0"))
+# 异常表演示单元号 / 异常码（默认 unit=8 回 0x02）
+EXCEPTION_UNIT = int(os.getenv("METER_EXCEPTION_UNIT", "8"))
+EXCEPTION_CODE = int(os.getenv("METER_EXCEPTION_CODE", "2")) & 0xFF
 
 # unit -> 响应延迟毫秒；单元 9 是黑表（默认永不回）
 SPEED_PROFILE_MS = {
@@ -36,9 +50,10 @@ BLACK_UNIT = 9
 
 
 def register_value(unit: int, address: int) -> int:
-    # 让不同表的同一地址读数不同，方便肉眼对账
+    # 让不同表的同一地址读数不同，方便肉眼对账；
+    # READING_OFFSET 是模块全局，测试可 monkeypatch 模拟不同实例。
     base = 1000 if address < 100 else 200
-    return (base + address + unit) & 0xFFFF
+    return (base + address + unit + READING_OFFSET) & 0xFFFF
 
 
 def build_frame(tid: int, unit: int, pdu: bytes) -> bytes:
@@ -61,7 +76,10 @@ class MeterServer:
 
     async def start(self) -> None:
         self.server = await asyncio.start_server(self._handle, self.host, self.port)
-        LOG.info("sample Modbus meter serving on %s:%s", self.host, self.port)
+        LOG.info(
+            "sample Modbus meter[%s] serving on %s:%s (reading_offset=%d, exception_unit=%d)",
+            INSTANCE, self.host, self.port, READING_OFFSET, EXCEPTION_UNIT,
+        )
 
     async def serve_forever(self) -> None:
         assert self.server is not None
@@ -143,6 +161,14 @@ class MeterServer:
         if quantity != 1 or address > 0xFFFF:
             return bytes([0x83, 0x02])  # 非法数据地址
 
+        if unit == EXCEPTION_UNIT:
+            # 异常表：立即回配置的 Modbus 异常码，供网关透传演示
+            LOG.info(
+                "conn#%d [%s] exception meter tid=%d unit=%d addr=%d -> 0x%02x",
+                conn_id, INSTANCE, tid, unit, address, EXCEPTION_CODE,
+            )
+            return bytes([0x83, EXCEPTION_CODE])
+
         if unit == BLACK_UNIT:
             if BLACK_REPLY_AFTER_MS > 0:
                 await asyncio.sleep(BLACK_REPLY_AFTER_MS / 1000)
@@ -160,8 +186,8 @@ class MeterServer:
             await asyncio.sleep(delay_ms / 1000)
         value = register_value(unit, address)
         LOG.info(
-            "conn#%d read tid=%d unit=%d addr=%d -> %d (delay %sms)",
-            conn_id, tid, unit, address, value, delay_ms,
+            "conn#%d [%s] read tid=%d unit=%d addr=%d -> %d (delay %sms)",
+            conn_id, INSTANCE, tid, unit, address, value, delay_ms,
         )
         return bytes([0x03, 0x02]) + value.to_bytes(2, "big")
 

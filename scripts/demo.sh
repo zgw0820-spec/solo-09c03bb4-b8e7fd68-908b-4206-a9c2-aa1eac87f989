@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# 厂务 Modbus 网关演示（事务号池已缩小为 3，docker-compose.yml 内配置）
+# 厂务 Modbus 网关【原 HTTP 读表路径】演示（事务号池已缩小为 3，docker-compose.yml 内配置）
+#
+# 新的只读 Modbus 监听口（虚拟表号 101/102/... -> 两条同号线路）演示见：
+#   ./scripts/demo-listener.sh            # 监听口协议场景 + /proxy/read HTTP 试读入口
+#   ./scripts/fault-recovery-demo.sh      # 断线 0x0B -> 恢复免重连
 #
 # 用法：
 #   docker compose up -d --build          # 先起服务
@@ -7,7 +11,7 @@
 #
 # 本地无 Docker 时：
 #   ./scripts/dev-up.sh                   # 后台起电表+网关（venv）
-#   BASE_URL=http://127.0.0.1:8000 ./scripts/demo.sh
+#   BASE_URL=http://127.0.0.1:8000 METER_HOST=127.0.0.1 ./scripts/demo.sh
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8000}"

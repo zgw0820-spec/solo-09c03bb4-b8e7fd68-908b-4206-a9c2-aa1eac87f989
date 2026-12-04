@@ -1,0 +1,41 @@
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 1502,
+  "request_timeout_ms": 1200,
+  "reconnect_interval_ms": 1000,
+  "downstream_tid_pool_size": 16,
+  "routes": [
+    {
+      "virtual_unit": 101,
+      "line": "line-a",
+      "host": "meter-a",
+      "port": 5020,
+      "real_unit": 1,
+      "note": "A 线同号表：实表号 1，METER_READING_OFFSET=0，addr=100 读数 301"
+    },
+    {
+      "virtual_unit": 102,
+      "line": "line-b",
+      "host": "meter-b",
+      "port": 5020,
+      "real_unit": 1,
+      "note": "B 线同号表：实表号 1，METER_READING_OFFSET=100，addr=100 读数 401"
+    },
+    {
+      "virtual_unit": 103,
+      "line": "line-a",
+      "host": "meter-a",
+      "port": 5020,
+      "real_unit": 8,
+      "note": "下游异常码透传演示：A 线异常表 unit=8 固定回 0x02"
+    },
+    {
+      "virtual_unit": 104,
+      "line": "line-black",
+      "host": "meter",
+      "port": 5020,
+      "real_unit": 9,
+      "note": "等不到应答演示：原样例 meter 的黑表 unit=9 永不回，监听口回 0x0B"
+    }
+  ]
+}

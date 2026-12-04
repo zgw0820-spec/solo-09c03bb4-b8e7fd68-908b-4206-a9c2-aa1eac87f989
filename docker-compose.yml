@@ -1,9 +1,12 @@
 services:
+  # 原有多单元样例表：HTTP 读表路径（/meters/read）的默认下游，
+  # 同时提供 9 号黑表（路由 104 的“等不到应答 -> 0x0B”演示）。
   meter:
     build: .
     image: factory-modbus-gateway:latest
     command: python -m sample.meter_server
     environment:
+      METER_INSTANCE: "meter-old"
       METER_HOST: "0.0.0.0"
       METER_PORT: "5020"
       # 快表 50ms / 慢表 800ms / 中速 300ms；9 号为黑表
@@ -20,16 +23,73 @@ services:
       timeout: 3s
       retries: 10
 
+  # A 线样例表：表号（单元号）= 1，读数偏移 0（addr=100 -> 301）
+  # 与 B 线表号完全相同，但读数不同。
+  meter-a:
+    image: factory-modbus-gateway:latest
+    build: .
+    command: python -m sample.meter_server
+    environment:
+      METER_INSTANCE: "line-A"
+      METER_HOST: "0.0.0.0"
+      METER_PORT: "5020"
+      METER_READING_OFFSET: "0"
+      METER1_DELAY_MS: "40"
+      METER_EXCEPTION_UNIT: "8"
+      METER_EXCEPTION_CODE: "2"
+    healthcheck:
+      cmd: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',5020),2); s.close()\" || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # B 线样例表：表号同样 = 1，读数偏移 100（addr=100 -> 401）
+  # 故障演练：docker compose stop meter-b / start meter-b，
+  # 网关监听口对虚拟表 102 的请求回 0x0B，恢复后主站无需重连。
+  meter-b:
+    image: factory-modbus-gateway:latest
+    build: .
+    command: python -m sample.meter_server
+    environment:
+      METER_INSTANCE: "line-B"
+      METER_HOST: "0.0.0.0"
+      METER_PORT: "5020"
+      METER_READING_OFFSET: "100"
+      METER1_DELAY_MS: "120"
+      METER_EXCEPTION_UNIT: "8"
+      METER_EXCEPTION_CODE: "2"
+    healthcheck:
+      cmd: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',5020),2); s.close()\" || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   gateway:
     image: factory-modbus-gateway:latest
     build: .
     depends_on:
       meter:
         condition: service_healthy
+      meter-a:
+        condition: service_healthy
+      meter-b:
+        condition: service_healthy
     environment:
+      # 原 HTTP 读表路径的默认连接
       MODBUS_HOST: "meter"
       MODBUS_PORT: "5020"
-      # 演示用：刻意缩小事务号池（默认生产建议 64+）
+      # 演示用：刻意缩小 HTTP 默认连接的事务号池（生产建议 64+）
       TID_POOL_SIZE: "3"
+      # 新 Modbus 只读监听口 + 虚拟表号映射
+      METER_ROUTES_FILE: "/app/config/routes.json"
+      MODBUS_LISTEN_HOST: "0.0.0.0"
+      MODBUS_LISTEN_PORT: "1502"
+      LISTENER_REQUEST_TIMEOUT_MS: "1200"
+      LINE_RECONNECT_INTERVAL_MS: "1000"
+      LISTENER_TID_POOL_SIZE: "16"
+      # /proxy/read 在容器内回连监听口走 loopback
+      PROBE_LISTEN_HOST: "127.0.0.1"
     ports:
       - "8000:8000"
+      # 旧监控主站接入的唯一 Modbus TCP 地址
+      - "1502:1502"

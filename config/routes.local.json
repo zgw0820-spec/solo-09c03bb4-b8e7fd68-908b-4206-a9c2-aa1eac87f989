@@ -1,0 +1,41 @@
+{
+  "listen_host": "127.0.0.1",
+  "listen_port": 1502,
+  "request_timeout_ms": 1000,
+  "reconnect_interval_ms": 500,
+  "downstream_tid_pool_size": 16,
+  "routes": [
+    {
+      "virtual_unit": 101,
+      "line": "line-a",
+      "host": "127.0.0.1",
+      "port": 5021,
+      "real_unit": 1,
+      "note": "本地 A 线同号表（scripts/dev-up.sh 启动，偏移 0）：addr=100 -> 301"
+    },
+    {
+      "virtual_unit": 102,
+      "line": "line-b",
+      "host": "127.0.0.1",
+      "port": 5022,
+      "real_unit": 1,
+      "note": "本地 B 线同号表（偏移 100）：addr=100 -> 401；故障演练可 kill .run/meter-b.pid"
+    },
+    {
+      "virtual_unit": 103,
+      "line": "line-a",
+      "host": "127.0.0.1",
+      "port": 5021,
+      "real_unit": 8,
+      "note": "下游异常码透传：A 线 unit=8 回 0x02"
+    },
+    {
+      "virtual_unit": 104,
+      "line": "line-black",
+      "host": "127.0.0.1",
+      "port": 5020,
+      "real_unit": 9,
+      "note": "黑表（原 meter 服务 unit=9 永不回）：监听口回 0x0B"
+    }
+  ]
+}
